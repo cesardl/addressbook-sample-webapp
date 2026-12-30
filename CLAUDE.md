@@ -5,9 +5,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Overview
 
 AddressBook is a per-user contacts CRUD demo. It began in ~2010 as a JSF app (RichFaces + IceFaces
-frontends on a shared `be-core`) and was **modernized to a single-module Spring Boot 3 / Java 17
+frontends on a shared `be-core`) and was **modernized to a single-module Spring Boot 4.2 / Java 21
 application** with server-rendered Thymeleaf + Bootstrap/jQuery/DataTables. Code, comments, and UI
-text are in Spanish. There is no ORM — persistence is plain `JdbcTemplate` against MySQL 8.
+text are in Spanish. There is no ORM — persistence is plain `JdbcTemplate` against MySQL 9, always over TLS.
 
 ## Architecture
 
@@ -45,32 +45,81 @@ service, which is where authorization is applied.
 
 ## Build, run, test
 
-Java 17, Maven. Config (datasource, port, multipart limits) is in `src/main/resources/application.yml`.
+Java 21, Maven. Config (datasource, port, multipart limits) is in `src/main/resources/application.yml`.
+The database password is **not** there: it is `DB_PASSWORD`, read from `.env` (git-ignored, copy
+`.env.example`) or from the environment, which wins. Without it the app does not start. Never write it in a
+committed file.
 
 ```sh
 mvn -B verify                 # full build + tests + jacoco
-mvn spring-boot:run           # run on http://localhost:8080
+mvn spring-boot:run           # run on http://localhost:8287
 mvn test -Dtest=UtilitiesTest # single test class
 ```
 
 - **Unit tests always run**: `UtilitiesTest` (pins seeded password hashes), `MySqlPasswordEncoderTest`,
   and `ContactoControllerWebTest` (`@WebMvcTest` + Spring Security test; injects an `AppUserPrincipal`
   via `SecurityMockMvcRequestPostProcessors.user(...)`).
-- **`ContactoRepositoryDbTest`** is a `@SpringBootTest` against **Testcontainers MySQL 8**. It is
+- **`ContactoRepositoryDbTest`** is a `@SpringBootTest` against **Testcontainers MySQL 9**. It is
   annotated `@Testcontainers(disabledWithoutDocker = true)`, so it runs in CI (Docker present) and is
-  skipped automatically otherwise. It builds its own schema in `@BeforeEach`.
+  skipped automatically otherwise. The container is built from the real scripts (`schema.sql`, `data.sql`,
+  `user.sql`), refuses connections without TLS, and the test connects with the app's own account. So a
+  query that needs a privilege `user.sql` does not grant, or a script MySQL 9 rejects, fails here.
+  `CHANGE_ME` is the placeholder password in `user.sql`, not a real one.
 
 ## Database
 
-MySQL 8 (see README for the `docker run` + schema load). Default connection `localhost:3310/address_book`,
-user `root`. Full schema + ~30k-row data dump: `data/address_book_schema.sql`. Default logins:
-`admin`/`4dm1n` (ADMIN), `cesardl`/`123456` (USER).
+MySQL 9 (`mysql:9.7.4.1`) on `localhost:3314/address_book`; see README for the container, the scripts and
+their order. Scripts in `data/`: `address_book_backup/schema.sql` (hand-maintained, `utf8mb4`; **drops and
+recreates the tables**), then `address_book_backup/data.sql` (30 contacts, 2 users), then `user.sql`.
+`routines.sql` and `address_book_full_mysql57.sql` are historical; nothing loads them.
 
-Passwords are stored as `*SHA1(SHA1(pwd))`. **MySQL 8 removed the `PASSWORD()` function**, so never seed
+- The app has its own account, `addressbook`: `SELECT, INSERT, UPDATE, DELETE` on `address_book` only, and
+  `REQUIRE SSL`. Never use `root` in the app. It has no DDL rights, so schema changes are run as root and
+  written in `schema.sql`. In a `GRANT`, `_` is a wildcard, hence `` `address\_book` ``.
+- Every JDBC URL uses `sslMode=REQUIRED`; never `useSSL=false` or `allowPublicKeyRetrieval=true`.
+- Default logins: `admin`/`4dm1n` (ADMIN), `cesardl`/`123456` (USER).
+
+Passwords are stored as `*SHA1(SHA1(pwd))`. **MySQL removed the `PASSWORD()` function in 8.0**, so never seed
 users with `PASSWORD(...)`; use `Utilities.buildMySQLPassword` or literal `*HASH` values.
+
+## Deployment
+
+- **Docker**: the multi-stage `Dockerfile` builds the jar without tests, so run `mvn verify` first. Run it with
+  `--env-file .env -p 127.0.0.1:8287:8080`. The image sets the port, the bind address, the time zone and the
+  JDBC URL (`host.docker.internal:3314`) as environment variables, which win over `application.yml`. If you
+  change the JDBC URL in one, change it in the other. No `--restart` policy: it is started on demand.
+- **`mvn spring-boot:run` or the IDE** uses the same port, 8287, on `127.0.0.1` only. Stop the container first.
+- **HTTPS**: `https://addressbook.lab.cesardl.dev`, private to the owner's Tailscale network, through an Nginx
+  gateway kept outside this repository. The gateway expects port 8287; change both together.
+- **No context path**: the app is served from `/`, which redirects to `/contactos`. Keep links as `@{/...}`.
+- `server.forward-headers-strategy=native` tells the app that the request came over HTTPS: the session cookie is
+  `Secure`, and any absolute URL it builds starts with `https://`.
+  It trusts `X-Forwarded-*` from private addresses, so never publish the port beyond `127.0.0.1`.
+
+## Versions to keep aligned
+
+- MySQL in `ContactoRepositoryDbTest` ↔ the local server.
+- Java in `pom.xml` ↔ both `FROM` lines in `Dockerfile` ↔ `build.yml`.
+- Spring Boot ↔ the version `sakila-jee` uses (4.2.1). It manages the versions of Connector/J, Testcontainers and
+  commons-codec, so don't set them in `pom.xml`. Testcontainers must stay on 2.x: the default server config of
+  1.20.3 has an option that MySQL 9.7 rejects.
+- webjar versions in `pom.xml` ↔ the `/webjars/...` paths in `fragments/layout.html`. The paths carry the
+  version, so no webjars locator is needed.
+
+Spring Boot 4 names that differ from most examples: `spring-boot-starter-webmvc` (not `-web`), one test starter
+per module (`spring-boot-starter-webmvc-test`, `spring-boot-starter-security-test`), `@MockitoBean` (not
+`@MockBean`), and `@WebMvcTest` in `org.springframework.boot.webmvc.test.autoconfigure`.
 
 ## CI
 
-`.github/workflows/ci.yml` runs `mvn -B verify` on Java 17 (Docker is available on GitHub-hosted
-runners, so the Testcontainers test executes there). The old Travis/SonarCloud/CodeClimate setup was
-removed.
+`.github/workflows/build.yml` runs on pushes to `master`, on pull requests and on demand:
+
+- **build**: `mvn clean verify` on Temurin 21 (Docker is available on GitHub-hosted runners, so the
+  Testcontainers test runs there), then `mvn sonar:sonar` to SonarQube Cloud. The analysis is skipped when the
+  `SONAR_TOKEN` repository secret is missing, as on fork and Dependabot pull requests.
+- **dependency-graph** (pushes only): submits the resolved Maven tree, so Dependabot covers transitive
+  dependencies.
+
+Sonar is configured by the `sonar.*` properties in `pom.xml` (organization `cesardl-github`, project key
+`org.sanmarcux.samples.address-book`); there is no `sonar-project.properties`. SonarQube Cloud's Automatic
+Analysis must stay off for this project, or CI analysis is rejected. There is no automatic deployment.

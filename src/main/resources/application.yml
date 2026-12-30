@@ -1,10 +1,14 @@
 spring:
   application:
     name: address-book
+  config:
+    # DB_PASSWORD está en .env, que git ignora (copiar .env.example). Una variable de entorno gana.
+    import: "optional:file:.env[.properties]"
   datasource:
-    url: jdbc:mysql://localhost:3310/address_book?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=America/Lima
-    username: root
-    password: rootroot
+    # sslMode=REQUIRED: sin cifrado no hay conexión. No comprueba de quién es el certificado.
+    url: jdbc:mysql://localhost:3314/address_book?sslMode=REQUIRED&serverTimezone=America/Lima
+    username: addressbook
+    password: ${DB_PASSWORD}
     hikari:
       connection-test-query: SELECT 1
   thymeleaf:
@@ -14,8 +18,12 @@ spring:
       max-file-size: 5MB
       max-request-size: 5MB
 
+# El puerto que espera el gateway HTTPS, también usado por el contenedor. Los demás dispositivos
+# sólo entran por el gateway, que avisa (X-Forwarded-Proto) que la petición llegó por HTTPS.
 server:
-  port: 8080
+  port: 8287
+  address: 127.0.0.1
+  forward-headers-strategy: native
 
 logging:
   level:
