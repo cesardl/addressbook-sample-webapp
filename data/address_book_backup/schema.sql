@@ -11,7 +11,7 @@ DROP TABLE IF EXISTS `usuario`;
 CREATE TABLE `usuario` (
   `usu_id` int NOT NULL AUTO_INCREMENT,
   `usu_usuario` varchar(41) NOT NULL,
-  `usu_password` varchar(41) NOT NULL,
+  `usu_password` varchar(100) NOT NULL,
   `usu_role` enum('USER','ADMIN') DEFAULT 'USER',
   `last_login` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`usu_id`),

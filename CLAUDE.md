@@ -27,9 +27,8 @@ Single Maven module, base package `org.sanmarcux.addressbook`:
   **enforces ownership**: a USER may only read/edit/delete their own contacts (`assertOwnership`);
   ADMIN is unrestricted. Also preserves the existing avatar on update when no new file is uploaded.
 - **`security/`** — Spring Security form login.
-  - `MySqlPasswordEncoder` reproduces MySQL's old `PASSWORD()` (`*SHA1(SHA1(pwd))`). This is
-    **compatibility-critical**: it authenticates against the hashes already stored in the DB. Do not
-    change the hashing without a data migration — `MySqlPasswordEncoderTest` pins the two seeded hashes.
+  - Passwords are bcrypt hashes (`BCryptPasswordEncoder`, a bean in `SecurityConfig`). Do not change the
+    hashing without a data migration — `seededUsersCanLogIn` logs in with the two hashes of `data.sql`.
   - `AppUserPrincipal` (a `UserDetails` carrying `usuId` + `role`), `AppUserDetailsService`,
     `SecurityConfig` (form login at `/login`, everything else authenticated; Spring builds the
     authentication provider from the `UserDetailsService` and `PasswordEncoder` beans),
@@ -55,12 +54,11 @@ committed file.
 ```sh
 mvn -B verify                 # full build + tests + jacoco
 mvn spring-boot:run           # run on http://localhost:8287
-mvn test -Dtest=MySqlPasswordEncoderTest # single test class
+mvn test -Dtest=ContactoControllerWebTest # single test class
 ```
 
-- **Unit tests always run**: `MySqlPasswordEncoderTest` (pins the seeded password hashes)
-  and `ContactoControllerWebTest` (`@WebMvcTest` + Spring Security test; injects an `AppUserPrincipal`
-  via `SecurityMockMvcRequestPostProcessors.user(...)`).
+- **`ContactoControllerWebTest`** always runs (`@WebMvcTest` + Spring Security test; injects an
+  `AppUserPrincipal` via `SecurityMockMvcRequestPostProcessors.user(...)`).
 - **`ContactoRepositoryDbTest`** is a `@SpringBootTest` against **Testcontainers MySQL 9**. It is
   annotated `@Testcontainers(disabledWithoutDocker = true)`, so it runs in CI (Docker present) and is
   skipped automatically otherwise. The container is built from the real scripts (`schema.sql`, `data.sql`,
@@ -82,8 +80,9 @@ recreates the tables**), then `address_book_backup/data.sql` (30 contacts, 2 use
 - Every JDBC URL uses `sslMode=REQUIRED`; never `useSSL=false` or `allowPublicKeyRetrieval=true`.
 - Default logins: `admin`/`4dm1n` (ADMIN), `cesardl`/`123456` (USER).
 
-Passwords are stored as `*SHA1(SHA1(pwd))`. **MySQL removed the `PASSWORD()` function in 8.0**, so never seed
-users with `PASSWORD(...)`; use `MySqlPasswordEncoder.encode` or literal `*HASH` values.
+`usu_password` holds a bcrypt hash (`$2a$`, `$2b$` or `$2y$`). MySQL cannot compute one, so seed users with
+literal hashes; the README shows how to make one. The old `*SHA1(SHA1(pwd))` hashes, still present in
+`address_book_full_mysql57.sql`, no longer work: the login fails as with a wrong password.
 
 ## Deployment
 

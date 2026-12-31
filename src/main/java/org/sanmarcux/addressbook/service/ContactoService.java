@@ -41,15 +41,12 @@ public class ContactoService {
 
     @Transactional(readOnly = true)
     public Contacto findForEdit(final int id, final AppUserPrincipal user) {
-        Contacto contacto = repository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Contacto no encontrado: " + id));
-        assertOwnership(contacto.getUsuId(), user);
-        return contacto;
+        return buscarPropio(id, user);
     }
 
     @Transactional(readOnly = true)
     public byte[] avatar(final int id, final AppUserPrincipal user) {
-        return findForEdit(id, user).getConAvatar();
+        return buscarPropio(id, user).getConAvatar();
     }
 
     public String nuevoCodigo() {
@@ -68,7 +65,7 @@ public class ContactoService {
             contacto.setConAvatar(quitarAvatar ? null : nuevoAvatar);
             repository.insertar(contacto);
         } else {
-            Contacto actual = findForEdit(contacto.getConId(), user);
+            Contacto actual = buscarPropio(contacto.getConId(), user);
             contacto.setUsuId(actual.getUsuId());
 
             // Preserva el avatar existente salvo que se suba uno nuevo o se pida quitarlo.
@@ -89,6 +86,13 @@ public class ContactoService {
             assertOwnership(contacto.getUsuId(), user);
             repository.eliminar(id);
         });
+    }
+
+    private Contacto buscarPropio(final int id, final AppUserPrincipal user) {
+        Contacto contacto = repository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Contacto no encontrado: " + id));
+        assertOwnership(contacto.getUsuId(), user);
+        return contacto;
     }
 
     private void assertOwnership(final int ownerId, final AppUserPrincipal user) {

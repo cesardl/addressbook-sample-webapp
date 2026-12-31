@@ -19,13 +19,14 @@ import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.utility.MountableFile;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
+import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -78,11 +79,7 @@ class ContactoRepositoryDbTest {
     @BeforeEach
     void setUp() {
         jdbc.update("DELETE FROM contacto");
-        jdbc.update("DELETE FROM usuario");
-        jdbc.update("INSERT INTO usuario(usu_id, usu_usuario, usu_password, usu_role) VALUES (1,'admin','*x','ADMIN')");
-        jdbc.update("INSERT INTO usuario(usu_id, usu_usuario, usu_password, usu_role) VALUES (2,'cesardl',"
-                + "'*6BB4837EB74329105EE4568DDA7DC67ED2CA2AD9','USER')"); // 123456
-        // 3 contactos del admin, 2 del usuario
+        // 3 contactos del admin (1) y 2 de cesardl (2), los usuarios de data.sql
         for (int i = 0; i < 3; i++) {
             jdbc.update("INSERT INTO contacto(con_codigo, con_nombres, usu_id) VALUES (?,?,1)",
                     "A" + i, "Admin Contact " + i);
@@ -160,6 +157,15 @@ class ContactoRepositoryDbTest {
         assertTrue(repository.findById(id).isEmpty());
     }
 
+    /** Los hashes de data.sql corresponden a las contraseñas que da el README. */
+    @Test
+    void seededUsersCanLogIn() throws Exception {
+        mvc.perform(formLogin().user("admin").password("4dm1n")).andExpect(authenticated().withRoles("ADMIN"));
+        mvc.perform(formLogin().user("cesardl").password("123456")).andExpect(authenticated().withRoles("USER"));
+        mvc.perform(formLogin().user("admin").password("123456")).andExpect(unauthenticated());
+        mvc.perform(formLogin().user("nadie").password("123456")).andExpect(unauthenticated());
+    }
+
     /** La aplicación completa, como la usa el navegador: login, listado, alta, edición y borrado. */
     @Test
     void userManagesOnlyOwnContacts() throws Exception {
@@ -167,7 +173,8 @@ class ContactoRepositoryDbTest {
         mvc.perform(formLogin().user("cesardl").password("wrong")).andExpect(redirectedUrl("/login?error"));
         MockHttpSession session = (MockHttpSession) mvc.perform(formLogin().user("cesardl").password("123456"))
                 .andExpect(redirectedUrl("/contactos")).andReturn().getRequest().getSession();
-        assertNotNull(jdbc.queryForObject("SELECT last_login FROM usuario WHERE usu_id = 2", LocalDateTime.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM usuario WHERE usu_id = 2"
+                + " AND last_login BETWEEN NOW() - INTERVAL 1 MINUTE AND NOW()", Integer.class));
 
         mvc.perform(get("/contactos/data").session(session).param("order[0][column]", "2").param("order[0][dir]", "desc"))
                 .andExpect(jsonPath("$.recordsTotal").value(2))

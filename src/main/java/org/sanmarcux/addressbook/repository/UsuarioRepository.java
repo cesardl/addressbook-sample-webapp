@@ -4,7 +4,6 @@ import org.sanmarcux.addressbook.domain.Usuario;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
 import java.util.Optional;
 
 @Repository
@@ -24,6 +23,6 @@ public class UsuarioRepository {
     }
 
     public void actualizarUltimoAcceso(final int usuId) {
-        jdbc.update("UPDATE usuario SET last_login = ? WHERE usu_id = ?", LocalDateTime.now(), usuId);
+        jdbc.update("UPDATE usuario SET last_login = NOW() WHERE usu_id = ?", usuId);
     }
 }

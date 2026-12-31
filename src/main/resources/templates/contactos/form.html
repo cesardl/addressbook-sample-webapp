@@ -55,7 +55,7 @@
             </div>
 
             <div class="col-12" th:if="*{conId} != 0">
-                <label class="form-label d-block">Avatar actual</label>
+                <span class="form-label d-block">Avatar actual</span>
                 <img th:src="@{'/contactos/' + *{conId} + '/avatar'}" alt="avatar"
                      class="avatar-preview rounded border">
             </div>
