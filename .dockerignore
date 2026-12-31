@@ -1,0 +1,4 @@
+# Lista de permitidos: las credenciales (.env) nunca llegan al build.
+*
+!pom.xml
+!src

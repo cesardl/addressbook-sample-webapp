@@ -1,6 +1,9 @@
 target/
 .scannerwork/
 
+### Credenciales ###
+.env
+
 ### STS ###
 .apt_generated
 .classpath

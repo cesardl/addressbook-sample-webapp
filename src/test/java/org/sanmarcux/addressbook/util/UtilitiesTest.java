@@ -8,7 +8,7 @@ class UtilitiesTest {
 
     /**
      * Verifica que el hashing reproduce exactamente los valores almacenados en
-     * la base de datos existente (data/address_book_schema.sql). Si esto falla,
+     * la base de datos existente (data/address_book_backup/data.sql). Si esto falla,
      * los usuarios existentes no podrían autenticarse.
      */
     @Test
