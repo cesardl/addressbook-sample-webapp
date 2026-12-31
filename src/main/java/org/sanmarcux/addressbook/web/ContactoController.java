@@ -1,6 +1,5 @@
 package org.sanmarcux.addressbook.web;
 
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.sanmarcux.addressbook.domain.Contacto;
 import org.sanmarcux.addressbook.security.AppUserPrincipal;
@@ -14,8 +13,6 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -27,6 +24,9 @@ public class ContactoController {
     private static final String[] ORDER_BY_INDEX =
             {null, "con_codigo", "con_nombres", "con_telefono", "con_email", "con_cumpleanos", null};
 
+    private record Fila(int id, String codigo, String nombres, String telefono, String email, String cumpleanos) {
+    }
+
     private final ContactoService contactoService;
 
     public ContactoController(ContactoService contactoService) {
@@ -34,44 +34,31 @@ public class ContactoController {
     }
 
     @GetMapping
-    public String lista(@AuthenticationPrincipal AppUserPrincipal user, Model model) {
-        model.addAttribute("admin", user.isAdmin());
+    public String lista() {
         return "contactos/lista";
     }
 
     /** Endpoint de datos para DataTables con procesamiento del lado servidor (también sirve de autocomplete). */
     @GetMapping(value = "/data", produces = "application/json")
     @ResponseBody
-    public Map<String, Object> data(@AuthenticationPrincipal AppUserPrincipal user, HttpServletRequest req) {
-        int draw = intParam(req, "draw", 1);
-        int start = intParam(req, "start", 0);
-        int length = intParam(req, "length", 10);
-        String search = req.getParameter("search[value]");
-
-        int orderIdx = intParam(req, "order[0][column]", 0);
-        boolean asc = !"desc".equalsIgnoreCase(req.getParameter("order[0][dir]"));
+    public Map<String, Object> data(@AuthenticationPrincipal AppUserPrincipal user,
+                                    @RequestParam(defaultValue = "1") int draw,
+                                    @RequestParam(defaultValue = "0") int start,
+                                    @RequestParam(defaultValue = "10") int length,
+                                    @RequestParam(name = "search[value]", required = false) String search,
+                                    @RequestParam(name = "order[0][column]", defaultValue = "0") int orderIdx,
+                                    @RequestParam(name = "order[0][dir]", defaultValue = "asc") String dir) {
+        boolean asc = !"desc".equalsIgnoreCase(dir);
         String orderColumn = (orderIdx >= 0 && orderIdx < ORDER_BY_INDEX.length) ? ORDER_BY_INDEX[orderIdx] : null;
 
-        List<Contacto> page = contactoService.page(user, search, start, length, orderColumn, asc);
-
-        List<Map<String, Object>> rows = new ArrayList<>();
-        for (Contacto c : page) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", c.getConId());
-            row.put("codigo", c.getConCodigo());
-            row.put("nombres", c.getConNombres());
-            row.put("telefono", c.getConTelefono());
-            row.put("email", c.getConEmail());
-            row.put("cumpleanos", c.getConStrcumpl());
-            rows.add(row);
-        }
-
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("draw", draw);
-        response.put("recordsTotal", contactoService.countVisible(user));
-        response.put("recordsFiltered", contactoService.countFiltered(user, search));
-        response.put("data", rows);
-        return response;
+        List<Fila> filas = contactoService.page(user, search, start, length, orderColumn, asc).stream()
+                .map(c -> new Fila(c.getConId(), c.getConCodigo(), c.getConNombres(),
+                        c.getConTelefono(), c.getConEmail(), c.getConStrcumpl()))
+                .toList();
+        return Map.of("draw", draw,
+                "recordsTotal", contactoService.countVisible(user),
+                "recordsFiltered", contactoService.countFiltered(user, search),
+                "data", filas);
     }
 
     @GetMapping("/nuevo")
@@ -114,17 +101,5 @@ public class ContactoController {
         contactoService.eliminar(id, user);
         redirect.addFlashAttribute("mensaje", "Contacto eliminado");
         return "redirect:/contactos";
-    }
-
-    private static int intParam(HttpServletRequest req, String name, int def) {
-        String v = req.getParameter(name);
-        if (v == null || v.isBlank()) {
-            return def;
-        }
-        try {
-            return Integer.parseInt(v);
-        } catch (NumberFormatException e) {
-            return def;
-        }
     }
 }

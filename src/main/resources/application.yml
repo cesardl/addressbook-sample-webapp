@@ -9,10 +9,6 @@ spring:
     url: jdbc:mysql://localhost:3314/address_book?sslMode=REQUIRED&serverTimezone=America/Lima
     username: addressbook
     password: ${DB_PASSWORD}
-    hikari:
-      connection-test-query: SELECT 1
-  thymeleaf:
-    cache: false
   servlet:
     multipart:
       max-file-size: 5MB
@@ -24,7 +20,3 @@ server:
   port: 8287
   address: 127.0.0.1
   forward-headers-strategy: native
-
-logging:
-  level:
-    org.sanmarcux.addressbook: INFO

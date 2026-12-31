@@ -126,7 +126,7 @@ from employees;
 ```
 
 > La función `PASSWORD()` fue eliminada en **MySQL 8**. El query de usuarios anterior es histórico
-> (se ejecutó en MySQL 5.x); en MySQL 9 usa `Utilities.buildMySQLPassword` o valores literales
+> (se ejecutó en MySQL 5.x); en MySQL 9 usa `MySqlPasswordEncoder.encode` o valores literales
 > `*HASH` (ver la sección siguiente).
 
 ## Ejecutar
@@ -171,10 +171,11 @@ Usuarios por defecto:
 mvn -B verify
 ```
 
-Las pruebas unitarias (hashing de passwords, encoder, capa web con MockMvc) corren siempre.
+Las pruebas unitarias (hashing de passwords, capa web con MockMvc) corren siempre.
 Las pruebas de integración de la capa de persistencia usan **Testcontainers (MySQL 9)** y se
 omiten automáticamente si Docker no está disponible. Cargan los scripts de `data/` y se conectan por TLS
-con la cuenta de `user.sql`, así que también comprueban el backup y los permisos. No necesitan `.env`.
+con la cuenta de `user.sql`, así que también comprueban el backup y los permisos. Una de ellas recorre la
+aplicación completa: login, listado, alta, edición y borrado. No necesitan `.env`.
 
 ### CI y análisis de código
 
@@ -201,7 +202,7 @@ mvn clean verify sonar:sonar -Dsonar.host.url=http://localhost:9000 -Dsonar.toke
 MySQL 8 **eliminó la función `PASSWORD()`**. Los hashes ya almacenados en
 `data/address_book_backup/data.sql` son literales con el formato `*SHA1(SHA1(pwd))`, así que el dump
 carga sin problemas. Para insertar usuarios nuevos, calcula el hash en la aplicación
-(`Utilities.buildMySQLPassword`) o usa valores literales, por ejemplo:
+(`MySqlPasswordEncoder.encode`) o usa valores literales, por ejemplo:
 
 ```sql
 -- *SHA1(SHA1('4dm1n')) y *SHA1(SHA1('123456'))

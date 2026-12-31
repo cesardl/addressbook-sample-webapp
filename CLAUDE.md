@@ -20,17 +20,19 @@ Single Maven module, base package `org.sanmarcux.addressbook`:
     server-side pagination** (LIMIT/OFFSET + `LIKE` search + whitelisted ORDER BY column) — this is
     the fix for the ~30k-row performance problem. `generarCodigo()` reimplements the old MySQL
     `sp_genera_codigo()` stored function in Java. The ADMIN-vs-USER visibility filter
-    (`WHERE usu_id = ?` only for USER) lives in `searchClause(...)`.
+    (`WHERE usu_id = ?` for everyone except ADMIN) lives in `where(...)`. Rows map to `Contacto` by name
+    (`con_id` → `conId`), so renaming a column or a property leaves that field empty without an error.
   - `UsuarioRepository` loads by username and updates `last_login`.
 - **`service/ContactoService`** — `@Service`/`@Transactional`. Orchestrates the repository and
   **enforces ownership**: a USER may only read/edit/delete their own contacts (`assertOwnership`);
   ADMIN is unrestricted. Also preserves the existing avatar on update when no new file is uploaded.
 - **`security/`** — Spring Security form login.
-  - `MySqlPasswordEncoder` delegates to `Utilities.buildMySQLPassword` (`*SHA1(SHA1(pwd))`). This is
+  - `MySqlPasswordEncoder` reproduces MySQL's old `PASSWORD()` (`*SHA1(SHA1(pwd))`). This is
     **compatibility-critical**: it authenticates against the hashes already stored in the DB. Do not
-    change the hashing without a data migration — `UtilitiesTest` pins the two seeded hashes.
+    change the hashing without a data migration — `MySqlPasswordEncoderTest` pins the two seeded hashes.
   - `AppUserPrincipal` (a `UserDetails` carrying `usuId` + `role`), `AppUserDetailsService`,
-    `SecurityConfig` (form login at `/login`, everything else authenticated),
+    `SecurityConfig` (form login at `/login`, everything else authenticated; Spring builds the
+    authentication provider from the `UserDetailsService` and `PasswordEncoder` beans),
     `LoginSuccessListener` (updates `last_login` on successful auth).
 - **`web/`** — `AuthController` (`/login`, `/` → `/contactos`), `ContactoController` (list page +
   `/contactos/data` JSON endpoint for DataTables + new/edit/save/delete), `AvatarController`
@@ -53,10 +55,10 @@ committed file.
 ```sh
 mvn -B verify                 # full build + tests + jacoco
 mvn spring-boot:run           # run on http://localhost:8287
-mvn test -Dtest=UtilitiesTest # single test class
+mvn test -Dtest=MySqlPasswordEncoderTest # single test class
 ```
 
-- **Unit tests always run**: `UtilitiesTest` (pins seeded password hashes), `MySqlPasswordEncoderTest`,
+- **Unit tests always run**: `MySqlPasswordEncoderTest` (pins the seeded password hashes)
   and `ContactoControllerWebTest` (`@WebMvcTest` + Spring Security test; injects an `AppUserPrincipal`
   via `SecurityMockMvcRequestPostProcessors.user(...)`).
 - **`ContactoRepositoryDbTest`** is a `@SpringBootTest` against **Testcontainers MySQL 9**. It is
@@ -64,6 +66,7 @@ mvn test -Dtest=UtilitiesTest # single test class
   skipped automatically otherwise. The container is built from the real scripts (`schema.sql`, `data.sql`,
   `user.sql`), refuses connections without TLS, and the test connects with the app's own account. So a
   query that needs a privilege `user.sql` does not grant, or a script MySQL 9 rejects, fails here.
+  `userManagesOnlyOwnContacts` goes through the whole app over HTTP (login, list, save, delete).
   `CHANGE_ME` is the placeholder password in `user.sql`, not a real one.
 
 ## Database
@@ -80,7 +83,7 @@ recreates the tables**), then `address_book_backup/data.sql` (30 contacts, 2 use
 - Default logins: `admin`/`4dm1n` (ADMIN), `cesardl`/`123456` (USER).
 
 Passwords are stored as `*SHA1(SHA1(pwd))`. **MySQL removed the `PASSWORD()` function in 8.0**, so never seed
-users with `PASSWORD(...)`; use `Utilities.buildMySQLPassword` or literal `*HASH` values.
+users with `PASSWORD(...)`; use `MySqlPasswordEncoder.encode` or literal `*HASH` values.
 
 ## Deployment
 
@@ -100,8 +103,8 @@ users with `PASSWORD(...)`; use `Utilities.buildMySQLPassword` or literal `*HASH
 
 - MySQL in `ContactoRepositoryDbTest` ↔ the local server.
 - Java in `pom.xml` ↔ both `FROM` lines in `Dockerfile` ↔ `build.yml`.
-- Spring Boot ↔ the version `sakila-jee` uses (4.2.1). It manages the versions of Connector/J, Testcontainers and
-  commons-codec, so don't set them in `pom.xml`. Testcontainers must stay on 2.x: the default server config of
+- Spring Boot ↔ the version `sakila-jee` uses (4.2.1). It manages the versions of Connector/J and
+  Testcontainers, so don't set them in `pom.xml`. Testcontainers must stay on 2.x: the default server config of
   1.20.3 has an option that MySQL 9.7 rejects.
 - webjar versions in `pom.xml` ↔ the `/webjars/...` paths in `fragments/layout.html`. The paths carry the
   version, so no webjars locator is needed.

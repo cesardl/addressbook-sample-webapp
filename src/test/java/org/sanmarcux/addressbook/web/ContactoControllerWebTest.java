@@ -24,12 +24,7 @@ class ContactoControllerWebTest {
     private ContactoService contactoService;
 
     private AppUserPrincipal principal(Usuario.Role role) {
-        Usuario u = new Usuario();
-        u.setUsuId(2);
-        u.setUsuUsuario("cesardl");
-        u.setUsuPassword("*hash");
-        u.setRole(role);
-        return new AppUserPrincipal(u);
+        return new AppUserPrincipal(new Usuario(2, "cesardl", "*hash", role));
     }
 
     @Test
@@ -44,8 +39,7 @@ class ContactoControllerWebTest {
     void listaRendersForAuthenticatedUser() throws Exception {
         mockMvc.perform(get("/contactos").with(user(principal(Usuario.Role.USER))))
                 .andExpect(status().isOk())
-                .andExpect(view().name("contactos/lista"))
-                .andExpect(model().attribute("admin", false));
+                .andExpect(view().name("contactos/lista"));
     }
 
     @Test

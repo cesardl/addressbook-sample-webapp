@@ -5,14 +5,13 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.format.annotation.DateTimeFormat;
 
-import java.io.Serializable;
 import java.time.LocalDate;
 
 /**
  * Contacto de la agenda. El avatar se maneja como {@code byte[]} (columna {@code mediumblob})
  * en lugar de {@link java.sql.Blob} para evitar problemas de ciclo de vida de la conexión.
  */
-public class Contacto implements Serializable {
+public class Contacto {
 
     private int conId;
 
@@ -75,10 +74,6 @@ public class Contacto implements Serializable {
 
     public void setConAvatar(byte[] conAvatar) {
         this.conAvatar = conAvatar;
-    }
-
-    public boolean hasAvatar() {
-        return conAvatar != null && conAvatar.length > 0;
     }
 
     public String getConEmail() {

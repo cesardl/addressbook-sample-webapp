@@ -20,10 +20,10 @@ public class AppUserPrincipal implements UserDetails {
     private final Usuario.Role role;
 
     public AppUserPrincipal(final Usuario usuario) {
-        this.usuId = usuario.getUsuId();
-        this.username = usuario.getUsuUsuario();
-        this.passwordHash = usuario.getUsuPassword();
-        this.role = usuario.getRole();
+        this.usuId = usuario.usuId();
+        this.username = usuario.usuUsuario();
+        this.passwordHash = usuario.usuPassword();
+        this.role = usuario.role();
     }
 
     public int getUsuId() {
@@ -51,25 +51,5 @@ public class AppUserPrincipal implements UserDetails {
     @Override
     public String getUsername() {
         return username;
-    }
-
-    @Override
-    public boolean isAccountNonExpired() {
-        return true;
-    }
-
-    @Override
-    public boolean isAccountNonLocked() {
-        return true;
-    }
-
-    @Override
-    public boolean isCredentialsNonExpired() {
-        return true;
-    }
-
-    @Override
-    public boolean isEnabled() {
-        return true;
     }
 }

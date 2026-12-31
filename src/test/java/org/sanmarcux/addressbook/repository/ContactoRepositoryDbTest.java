@@ -6,28 +6,38 @@ import org.sanmarcux.addressbook.domain.Contacto;
 import org.sanmarcux.addressbook.domain.Usuario;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.utility.MountableFile;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
  * Prueba de integración de la capa de persistencia contra un MySQL 9 real (Testcontainers), creado con
  * los scripts de {@code data/} y usado con la cuenta de la aplicación: si a la cuenta le falta un
- * permiso o el backup no carga en MySQL 9, falla aquí. Se omite si Docker no está disponible.
+ * permiso o el backup no carga en MySQL 9, falla aquí. Una prueba recorre además la aplicación completa
+ * (login, listado, alta, edición y borrado). Se omite si Docker no está disponible.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
+@AutoConfigureMockMvc
 class ContactoRepositoryDbTest {
 
     // La versión del servidor local (mysql-v9). El servidor rechaza cualquier conexión sin TLS.
@@ -62,12 +72,16 @@ class ContactoRepositoryDbTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private MockMvc mvc;
+
     @BeforeEach
     void setUp() {
         jdbc.update("DELETE FROM contacto");
         jdbc.update("DELETE FROM usuario");
         jdbc.update("INSERT INTO usuario(usu_id, usu_usuario, usu_password, usu_role) VALUES (1,'admin','*x','ADMIN')");
-        jdbc.update("INSERT INTO usuario(usu_id, usu_usuario, usu_password, usu_role) VALUES (2,'cesardl','*y','USER')");
+        jdbc.update("INSERT INTO usuario(usu_id, usu_usuario, usu_password, usu_role) VALUES (2,'cesardl',"
+                + "'*6BB4837EB74329105EE4568DDA7DC67ED2CA2AD9','USER')"); // 123456
         // 3 contactos del admin, 2 del usuario
         for (int i = 0; i < 3; i++) {
             jdbc.update("INSERT INTO contacto(con_codigo, con_nombres, usu_id) VALUES (?,?,1)",
@@ -135,7 +149,7 @@ class ContactoRepositoryDbTest {
         assertEquals(LocalDate.of(1990, 2, 28), found.get(0).getConCumpleanos());
         int id = found.get(0).getConId();
 
-        assertArrayEquals(new byte[]{1, 2, 3, 4}, repository.findAvatar(id));
+        assertArrayEquals(new byte[]{1, 2, 3, 4}, repository.findById(id).orElseThrow().getConAvatar());
 
         Contacto edit = repository.findById(id).orElseThrow();
         edit.setConNombres("Editado");
@@ -144,5 +158,48 @@ class ContactoRepositoryDbTest {
 
         repository.eliminar(id);
         assertTrue(repository.findById(id).isEmpty());
+    }
+
+    /** La aplicación completa, como la usa el navegador: login, listado, alta, edición y borrado. */
+    @Test
+    void userManagesOnlyOwnContacts() throws Exception {
+        mvc.perform(get("/contactos")).andExpect(redirectedUrl("/login"));
+        mvc.perform(formLogin().user("cesardl").password("wrong")).andExpect(redirectedUrl("/login?error"));
+        MockHttpSession session = (MockHttpSession) mvc.perform(formLogin().user("cesardl").password("123456"))
+                .andExpect(redirectedUrl("/contactos")).andReturn().getRequest().getSession();
+        assertNotNull(jdbc.queryForObject("SELECT last_login FROM usuario WHERE usu_id = 2", LocalDateTime.class));
+
+        mvc.perform(get("/contactos/data").session(session).param("order[0][column]", "2").param("order[0][dir]", "desc"))
+                .andExpect(jsonPath("$.recordsTotal").value(2))
+                .andExpect(jsonPath("$.data[0].nombres").value("Beto Ruiz"))
+                .andExpect(jsonPath("$.data[1].email").value("ana@x.com"));
+        mvc.perform(get("/contactos/data").session(session).param("start", "abc")).andExpect(status().isBadRequest());
+
+        byte[] foto = {1, 2, 3};
+        mvc.perform(multipart("/contactos").file("avatarFile", foto).session(session).with(csrf())
+                .param("conCodigo", "N1").param("conNombres", "Nuevo")).andExpect(redirectedUrl("/contactos"));
+        int id = idOf("N1");
+        // Editar sin subir otra foto conserva la que había.
+        mvc.perform(multipart("/contactos").session(session).with(csrf()).param("conId", String.valueOf(id))
+                .param("conCodigo", "N1").param("conNombres", "Editado")).andExpect(redirectedUrl("/contactos"));
+        assertEquals("Editado", repository.findById(id).orElseThrow().getConNombres());
+        mvc.perform(get("/contactos/{id}/avatar", id).session(session)).andExpect(content().bytes(foto));
+        // Sin foto, la imagen por defecto.
+        mvc.perform(get("/contactos/{id}/avatar", idOf("U1")).session(session))
+                .andExpect(content().contentType("image/png"));
+
+        mvc.perform(post("/contactos/{id}/eliminar", id).session(session).with(csrf()))
+                .andExpect(redirectedUrl("/contactos"));
+        assertTrue(repository.findById(id).isEmpty());
+
+        int ajeno = idOf("A0");
+        mvc.perform(get("/contactos/{id}/avatar", ajeno).session(session)).andExpect(status().isForbidden());
+        mvc.perform(post("/contactos/{id}/eliminar", ajeno).session(session).with(csrf()))
+                .andExpect(status().isForbidden());
+        assertTrue(repository.findById(ajeno).isPresent());
+    }
+
+    private int idOf(String codigo) {
+        return jdbc.queryForObject("SELECT con_id FROM contacto WHERE con_codigo = ?", Integer.class, codigo);
     }
 }

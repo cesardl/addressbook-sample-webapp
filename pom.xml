@@ -13,7 +13,6 @@
     <groupId>org.sanmarcux.samples</groupId>
     <artifactId>address-book</artifactId>
     <version>1.0.0</version>
-    <packaging>jar</packaging>
 
     <name>Address Book Webapp</name>
     <description>Demo CRUD app - Spring Boot + Thymeleaf (modernized from the 2010 JSF version)</description>
@@ -28,10 +27,6 @@
 
     <properties>
         <java.version>21</java.version>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <bootstrap.version>5.3.3</bootstrap.version>
-        <jquery.version>3.7.1</jquery.version>
-        <datatables.version>1.13.5</datatables.version>
 
         <!-- SonarQube Cloud, run by .github/workflows/build.yml. It finds the JaCoCo report by itself.
              For a local server: -Dsonar.host.url=http://localhost:9000 -Dsonar.token=... -->
@@ -74,26 +69,22 @@
             <artifactId>mysql-connector-j</artifactId>
             <scope>runtime</scope>
         </dependency>
-        <dependency>
-            <groupId>commons-codec</groupId>
-            <artifactId>commons-codec</artifactId>
-        </dependency>
 
         <!-- Frontend assets served from the classpath -->
         <dependency>
             <groupId>org.webjars</groupId>
             <artifactId>bootstrap</artifactId>
-            <version>${bootstrap.version}</version>
+            <version>5.3.3</version>
         </dependency>
         <dependency>
             <groupId>org.webjars</groupId>
             <artifactId>jquery</artifactId>
-            <version>${jquery.version}</version>
+            <version>3.7.1</version>
         </dependency>
         <dependency>
             <groupId>org.webjars</groupId>
             <artifactId>datatables</artifactId>
-            <version>${datatables.version}</version>
+            <version>1.13.5</version>
         </dependency>
 
         <dependency>
@@ -151,12 +142,6 @@
                     <execution>
                         <goals>
                             <goal>prepare-agent</goal>
-                        </goals>
-                    </execution>
-                    <execution>
-                        <id>report</id>
-                        <phase>prepare-package</phase>
-                        <goals>
                             <goal>report</goal>
                         </goals>
                     </execution>

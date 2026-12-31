@@ -31,24 +31,17 @@
     </div>
 </div>
 
+<form id="eliminarForm" th:action="@{/contactos}" method="post"></form>
+
 <div th:replace="~{fragments/layout :: scripts}"></div>
 <script th:inline="javascript">
     const dataUrl = /*[[@{/contactos/data}]]*/ '/contactos/data';
     const editBase = /*[[@{/contactos/}]]*/ '/contactos/';
-    const csrfToken = document.querySelector('meta[name="_csrf"]').content;
-    const csrfParam = document.querySelector('meta[name="_csrf_param"]').content;
 
     function eliminarContacto(id, nombre) {
         if (!confirm('¿Eliminar a ' + nombre + '?')) return;
-        const form = document.createElement('form');
-        form.method = 'post';
+        const form = document.getElementById('eliminarForm');
         form.action = editBase + id + '/eliminar';
-        const token = document.createElement('input');
-        token.type = 'hidden';
-        token.name = csrfParam;
-        token.value = csrfToken;
-        form.appendChild(token);
-        document.body.appendChild(form);
         form.submit();
     }
 
@@ -59,7 +52,6 @@
             ajax: { url: dataUrl },
             order: [ [2, 'asc'] ],
             pageLength: 25,
-            lengthMenu: [10, 25, 50, 100],
             language: {
                 processing: 'Procesando...',
                 search: 'Buscar:',
