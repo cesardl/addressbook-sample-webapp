@@ -8,7 +8,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Lógica de negocio de la agenda. Aplica la autorización por propietario:
@@ -42,18 +41,12 @@ public class ContactoService {
 
     @Transactional(readOnly = true)
     public Contacto findForEdit(final int id, final AppUserPrincipal user) {
-        Contacto contacto = repository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Contacto no encontrado: " + id));
-        assertOwnership(contacto.getUsuId(), user);
-        return contacto;
+        return buscarPropio(id, user);
     }
 
     @Transactional(readOnly = true)
     public byte[] avatar(final int id, final AppUserPrincipal user) {
-        Contacto contacto = repository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Contacto no encontrado: " + id));
-        assertOwnership(contacto.getUsuId(), user);
-        return contacto.getConAvatar();
+        return buscarPropio(id, user).getConAvatar();
     }
 
     public String nuevoCodigo() {
@@ -69,21 +62,17 @@ public class ContactoService {
             if (contacto.getConCodigo() == null || contacto.getConCodigo().isBlank()) {
                 contacto.setConCodigo(repository.generarCodigo());
             }
-            contacto.setConAvatar(quitarAvatar ? null : nuevoAvatar);
+            contacto.setConAvatar(nuevoAvatar);
             repository.insertar(contacto);
         } else {
-            Contacto actual = repository.findById(contacto.getConId())
-                    .orElseThrow(() -> new IllegalArgumentException("Contacto no encontrado: " + contacto.getConId()));
-            assertOwnership(actual.getUsuId(), user);
+            Contacto actual = buscarPropio(contacto.getConId(), user);
             contacto.setUsuId(actual.getUsuId());
 
-            // Preserva el avatar existente salvo que se suba uno nuevo o se pida quitarlo.
-            if (quitarAvatar) {
-                contacto.setConAvatar(null);
-            } else if (nuevoAvatar != null && nuevoAvatar.length > 0) {
+            // Un avatar nuevo siempre gana; sin él se preserva el existente, salvo que se pida quitarlo.
+            if (nuevoAvatar != null && nuevoAvatar.length > 0) {
                 contacto.setConAvatar(nuevoAvatar);
             } else {
-                contacto.setConAvatar(repository.findAvatar(contacto.getConId()));
+                contacto.setConAvatar(quitarAvatar ? null : actual.getConAvatar());
             }
             repository.actualizar(contacto);
         }
@@ -91,12 +80,17 @@ public class ContactoService {
 
     @Transactional
     public void eliminar(final int id, final AppUserPrincipal user) {
-        Optional<Contacto> contacto = repository.findById(id);
-        if (contacto.isEmpty()) {
-            return;
-        }
-        assertOwnership(contacto.get().getUsuId(), user);
-        repository.eliminar(id);
+        repository.findById(id).ifPresent(contacto -> {
+            assertOwnership(contacto.getUsuId(), user);
+            repository.eliminar(id);
+        });
+    }
+
+    private Contacto buscarPropio(final int id, final AppUserPrincipal user) {
+        Contacto contacto = repository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Contacto no encontrado: " + id));
+        assertOwnership(contacto.getUsuId(), user);
+        return contacto;
     }
 
     private void assertOwnership(final int ownerId, final AppUserPrincipal user) {

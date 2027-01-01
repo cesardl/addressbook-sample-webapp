@@ -1,6 +1,7 @@
 package org.sanmarcux.addressbook.security;
 
 import org.sanmarcux.addressbook.domain.Usuario;
+import org.springframework.security.core.CredentialsContainer;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -12,18 +13,18 @@ import java.util.List;
  * UserDetails que además expone el id y rol del usuario para aplicar
  * la autorización por propietario en la capa de servicio.
  */
-public class AppUserPrincipal implements UserDetails {
+public class AppUserPrincipal implements UserDetails, CredentialsContainer {
 
     private final int usuId;
     private final String username;
-    private final String passwordHash;
+    private String passwordHash;
     private final Usuario.Role role;
 
     public AppUserPrincipal(final Usuario usuario) {
-        this.usuId = usuario.getUsuId();
-        this.username = usuario.getUsuUsuario();
-        this.passwordHash = usuario.getUsuPassword();
-        this.role = usuario.getRole();
+        this.usuId = usuario.usuId();
+        this.username = usuario.usuUsuario();
+        this.passwordHash = usuario.usuPassword();
+        this.role = usuario.role();
     }
 
     public int getUsuId() {
@@ -48,28 +49,14 @@ public class AppUserPrincipal implements UserDetails {
         return passwordHash;
     }
 
+    /** Spring lo llama al terminar el login: el hash no se queda en la sesión. */
+    @Override
+    public void eraseCredentials() {
+        passwordHash = null;
+    }
+
     @Override
     public String getUsername() {
         return username;
-    }
-
-    @Override
-    public boolean isAccountNonExpired() {
-        return true;
-    }
-
-    @Override
-    public boolean isAccountNonLocked() {
-        return true;
-    }
-
-    @Override
-    public boolean isCredentialsNonExpired() {
-        return true;
-    }
-
-    @Override
-    public boolean isEnabled() {
-        return true;
     }
 }

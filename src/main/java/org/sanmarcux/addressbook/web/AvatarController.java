@@ -12,8 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.util.concurrent.TimeUnit;
+import java.util.Arrays;
 
 @Controller
 public class AvatarController {
@@ -29,17 +28,13 @@ public class AvatarController {
                                          @AuthenticationPrincipal AppUserPrincipal user) throws IOException {
         byte[] bytes = contactoService.avatar(id, user);
         if (bytes == null || bytes.length == 0) {
-            bytes = defaultAvatar();
+            bytes = new ClassPathResource("static/images/avatar-default.png").getContentAsByteArray();
         }
         return ResponseEntity.ok()
                 .contentType(MediaType.IMAGE_PNG)
-                .cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePrivate())
+                // El navegador pregunta siempre; si la foto no cambió, la respuesta es un 304 sin imagen.
+                .cacheControl(CacheControl.noCache().cachePrivate())
+                .eTag(Integer.toHexString(Arrays.hashCode(bytes)))
                 .body(bytes);
-    }
-
-    private byte[] defaultAvatar() throws IOException {
-        try (InputStream in = new ClassPathResource("static/images/avatar-default.png").getInputStream()) {
-            return in.readAllBytes();
-        }
     }
 }

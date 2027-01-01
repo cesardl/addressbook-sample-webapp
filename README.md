@@ -14,9 +14,7 @@ Esta versión moderniza el stack a **Spring Boot 4.2 (Java 21)** con un único m
 - **Spring MVC + Thymeleaf** para las vistas (server-side rendering).
 - **Bootstrap 5 + jQuery + DataTables** (procesamiento del lado servidor) para el listado.
 - **JdbcTemplate** para la persistencia (sin ORM), sobre **MySQL 9**, siempre con TLS.
-- **Spring Security** con un `PasswordEncoder` que reproduce el formato legado de MySQL
-  (`*SHA1(SHA1(pwd))`), de modo que los usuarios de la base de datos existente siguen
-  autenticándose sin migrar datos.
+- **Spring Security** con login por formulario y las contraseñas guardadas como hash **bcrypt**.
 
 Contiene un CRUD de contactos asociado al usuario logueado, con autocompletar/búsqueda,
 avatares almacenados en la base de datos (BLOB) y control de acceso por rol
@@ -59,6 +57,14 @@ una cuenta propia. Los comandos son para Git Bash o Linux, desde la carpeta del 
    sed "s/CHANGE_ME'/$DB_PASSWORD'/" data/user.sql | docker exec -i mysql-v9 sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot'
    ```
 
+Una base de datos creada antes no permite que dos usuarios tengan un contacto con el mismo e-mail. Para
+cambiarlo sin perder datos, como root:
+
+```sql
+ALTER TABLE address_book.contacto
+  DROP KEY con_email_UNIQUE, ADD UNIQUE KEY con_email_UNIQUE (usu_id, con_email);
+```
+
 ### Seguridad de la conexión
 
 - La cuenta `addressbook` sólo puede leer y escribir filas de `address_book` (`SELECT`, `INSERT`,
@@ -78,12 +84,13 @@ una cuenta propia. Los comandos son para Git Bash o Linux, desde la carpeta del 
 | `address_book_backup/data.sql` | 30 contactos de ejemplo, con sus avatares, y los 2 usuarios |
 | `user.sql` | Cuenta de la aplicación |
 | `address_book_backup/routines.sql` | Función `sp_genera_codigo()`. La aplicación ya no la usa: no hace falta cargarla |
-| `address_book_full_mysql57.sql` | Backup original de MySQL 5.7, como referencia |
+| `address_book_full_mysql57.sql` | Backup original de MySQL 5.7, como referencia. Sus hashes de contraseñas ya no sirven |
 
-Para volver a generar `data.sql` (`--hex-blob` es necesario para exportar bien los avatares):
+Para volver a generar `data.sql` (`--hex-blob` es necesario para exportar bien los avatares, y
+`--set-gtid-purged=OFF` para poder cargarlo de nuevo en el mismo servidor):
 
 ```sh
-docker exec mysql-v9 sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysqldump -uroot --no-create-info --hex-blob -B address_book' > data/address_book_backup/data.sql
+docker exec mysql-v9 sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysqldump -uroot --no-create-info --hex-blob --set-gtid-purged=OFF -B address_book' > data/address_book_backup/data.sql
 ```
 
 ### Generar un dataset grande (~30k contactos)
@@ -92,11 +99,12 @@ Para reproducir el escenario de performance que motivó la paginación del lado 
 DataTables, aproveché la base de datos de ejemplo **_Employees_** e inserté cerca de 30k
 registros como contactos.
 
-Primero, los usuarios a partir de otra tabla de ejemplo:
+Primero, los usuarios a partir de otra tabla de ejemplo, todos con la contraseña de `cesardl`:
 
 ```sql
 insert into address_book.usuario(usu_usuario, usu_password)
-select p.`name`, PASSWORD(p.`name`) from crud.tbl_person p;
+select p.`name`, u.usu_password
+from crud.tbl_person p join address_book.usuario u on u.usu_usuario = 'cesardl';
 ```
 
 Luego, los contactos con emails y códigos aleatorios desde el schema _Employees_:
@@ -124,10 +132,6 @@ select concat(first_name, ' ', last_name), birth_date,
 	upper(SUBSTRING(REPLACE(UUID(), '-', ''), 1, 12))
 from employees;
 ```
-
-> La función `PASSWORD()` fue eliminada en **MySQL 8**. El query de usuarios anterior es histórico
-> (se ejecutó en MySQL 5.x); en MySQL 9 usa `Utilities.buildMySQLPassword` o valores literales
-> `*HASH` (ver la sección siguiente).
 
 ## Ejecutar
 
@@ -171,10 +175,10 @@ Usuarios por defecto:
 mvn -B verify
 ```
 
-Las pruebas unitarias (hashing de passwords, encoder, capa web con MockMvc) corren siempre.
-Las pruebas de integración de la capa de persistencia usan **Testcontainers (MySQL 9)** y se
-omiten automáticamente si Docker no está disponible. Cargan los scripts de `data/` y se conectan por TLS
-con la cuenta de `user.sql`, así que también comprueban el backup y los permisos. No necesitan `.env`.
+Las pruebas de la capa web (MockMvc) corren siempre. Las de integración usan **Testcontainers (MySQL 9)** y
+se omiten automáticamente si Docker no está disponible. Cargan los scripts de `data/` y se conectan por TLS
+con la cuenta de `user.sql`, así que también comprueban el backup, sus contraseñas y los permisos. Una de
+ellas recorre la aplicación completa: login, listado, alta, edición y borrado. No necesitan `.env`.
 
 ### CI y análisis de código
 
@@ -198,14 +202,20 @@ mvn clean verify sonar:sonar -Dsonar.host.url=http://localhost:9000 -Dsonar.toke
 
 ## Nota sobre los passwords de los usuarios
 
-MySQL 8 **eliminó la función `PASSWORD()`**. Los hashes ya almacenados en
-`data/address_book_backup/data.sql` son literales con el formato `*SHA1(SHA1(pwd))`, así que el dump
-carga sin problemas. Para insertar usuarios nuevos, calcula el hash en la aplicación
-(`Utilities.buildMySQLPassword`) o usa valores literales, por ejemplo:
+La base de datos guarda sólo el hash **bcrypt** de cada contraseña. MySQL no sabe calcularlo, así que para
+agregar un usuario hay que generar el hash aparte, por ejemplo con `htpasswd` de Apache, que pide la
+contraseña y escribe `maria:$2y$10$...`:
+
+```sh
+htpasswd -nBC 10 maria
+```
+
+Lo que sigue a los dos puntos es el hash:
 
 ```sql
--- *SHA1(SHA1('4dm1n')) y *SHA1(SHA1('123456'))
-INSERT INTO usuario(usu_usuario, usu_password, usu_role) VALUES
-  ('admin',   '*68AB655AF1DDBDB3179671D16EB5B698564AC722', 'ADMIN'),
-  ('cesardl', '*6BB4837EB74329105EE4568DDA7DC67ED2CA2AD9', 'USER');
+INSERT INTO usuario(usu_usuario, usu_password, usu_role) VALUES ('maria', '$2y$10$...', 'USER');
 ```
+
+Las bases de datos anteriores tienen los hashes con el formato antiguo de MySQL (`*SHA1(SHA1(pwd))`), que la
+aplicación ya no acepta: el login falla como si la contraseña estuviera mal. Hay que ampliar `usu_password`
+a `varchar(100)`, como en `schema.sql`, y reemplazar cada hash.

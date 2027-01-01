@@ -9,14 +9,10 @@ spring:
     url: jdbc:mysql://localhost:3314/address_book?sslMode=REQUIRED&serverTimezone=America/Lima
     username: addressbook
     password: ${DB_PASSWORD}
-    hikari:
-      connection-test-query: SELECT 1
-  thymeleaf:
-    cache: false
   servlet:
     multipart:
       max-file-size: 5MB
-      max-request-size: 5MB
+      max-request-size: 6MB # la foto más los demás campos
 
 # El puerto que espera el gateway HTTPS, también usado por el contenedor. Los demás dispositivos
 # sólo entran por el gateway, que avisa (X-Forwarded-Proto) que la petición llegó por HTTPS.
@@ -24,7 +20,7 @@ server:
   port: 8287
   address: 127.0.0.1
   forward-headers-strategy: native
-
-logging:
-  level:
-    org.sanmarcux.addressbook: INFO
+  servlet:
+    session:
+      cookie:
+        same-site: lax

@@ -1,12 +1,10 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org"
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:fragment="head(title)">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title th:text="${title}">Address Book</title>
-    <meta name="_csrf" th:content="${_csrf != null} ? ${_csrf.token} : ''">
-    <meta name="_csrf_param" th:content="${_csrf != null} ? ${_csrf.parameterName} : '_csrf'">
     <link rel="stylesheet" th:href="@{/webjars/bootstrap/5.3.3/css/bootstrap.min.css}">
     <link rel="stylesheet" th:href="@{/webjars/datatables/1.13.5/css/jquery.dataTables.min.css}">
     <link rel="stylesheet" th:href="@{/css/addressbook.css}">
@@ -31,7 +29,6 @@
 
 <div th:fragment="scripts">
     <script th:src="@{/webjars/jquery/3.7.1/jquery.min.js}"></script>
-    <script th:src="@{/webjars/bootstrap/5.3.3/js/bootstrap.bundle.min.js}"></script>
     <script th:src="@{/webjars/datatables/1.13.5/js/jquery.dataTables.min.js}"></script>
 </div>
 

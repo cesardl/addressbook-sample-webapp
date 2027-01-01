@@ -1,10 +1,10 @@
 package org.sanmarcux.addressbook.web;
 
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.sanmarcux.addressbook.domain.Contacto;
 import org.sanmarcux.addressbook.security.AppUserPrincipal;
 import org.sanmarcux.addressbook.service.ContactoService;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -14,8 +14,6 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -27,6 +25,9 @@ public class ContactoController {
     private static final String[] ORDER_BY_INDEX =
             {null, "con_codigo", "con_nombres", "con_telefono", "con_email", "con_cumpleanos", null};
 
+    private record Fila(int id, String codigo, String nombres, String telefono, String email, String cumpleanos) {
+    }
+
     private final ContactoService contactoService;
 
     public ContactoController(ContactoService contactoService) {
@@ -34,44 +35,31 @@ public class ContactoController {
     }
 
     @GetMapping
-    public String lista(@AuthenticationPrincipal AppUserPrincipal user, Model model) {
-        model.addAttribute("admin", user.isAdmin());
+    public String lista() {
         return "contactos/lista";
     }
 
     /** Endpoint de datos para DataTables con procesamiento del lado servidor (también sirve de autocomplete). */
     @GetMapping(value = "/data", produces = "application/json")
     @ResponseBody
-    public Map<String, Object> data(@AuthenticationPrincipal AppUserPrincipal user, HttpServletRequest req) {
-        int draw = intParam(req, "draw", 1);
-        int start = intParam(req, "start", 0);
-        int length = intParam(req, "length", 10);
-        String search = req.getParameter("search[value]");
-
-        int orderIdx = intParam(req, "order[0][column]", 0);
-        boolean asc = !"desc".equalsIgnoreCase(req.getParameter("order[0][dir]"));
+    public Map<String, Object> data(@AuthenticationPrincipal AppUserPrincipal user,
+                                    @RequestParam(defaultValue = "1") int draw,
+                                    @RequestParam(defaultValue = "0") int start,
+                                    @RequestParam(defaultValue = "10") int length,
+                                    @RequestParam(name = "search[value]", required = false) String search,
+                                    @RequestParam(name = "order[0][column]", defaultValue = "0") int orderIdx,
+                                    @RequestParam(name = "order[0][dir]", defaultValue = "asc") String dir) {
+        boolean asc = !"desc".equalsIgnoreCase(dir);
         String orderColumn = (orderIdx >= 0 && orderIdx < ORDER_BY_INDEX.length) ? ORDER_BY_INDEX[orderIdx] : null;
 
-        List<Contacto> page = contactoService.page(user, search, start, length, orderColumn, asc);
-
-        List<Map<String, Object>> rows = new ArrayList<>();
-        for (Contacto c : page) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", c.getConId());
-            row.put("codigo", c.getConCodigo());
-            row.put("nombres", c.getConNombres());
-            row.put("telefono", c.getConTelefono());
-            row.put("email", c.getConEmail());
-            row.put("cumpleanos", c.getConStrcumpl());
-            rows.add(row);
-        }
-
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("draw", draw);
-        response.put("recordsTotal", contactoService.countVisible(user));
-        response.put("recordsFiltered", contactoService.countFiltered(user, search));
-        response.put("data", rows);
-        return response;
+        List<Fila> filas = contactoService.page(user, search, start, length, orderColumn, asc).stream()
+                .map(c -> new Fila(c.getConId(), c.getConCodigo(), c.getConNombres(),
+                        c.getConTelefono(), c.getConEmail(), c.getConStrcumpl()))
+                .toList();
+        return Map.of("draw", draw,
+                "recordsTotal", contactoService.countVisible(user),
+                "recordsFiltered", contactoService.countFiltered(user, search),
+                "data", filas);
     }
 
     @GetMapping("/nuevo")
@@ -98,14 +86,34 @@ public class ContactoController {
                           @AuthenticationPrincipal AppUserPrincipal user,
                           Model model,
                           RedirectAttributes redirect) throws IOException {
+        if (!binding.hasErrors()) {
+            byte[] avatarBytes = (avatarFile != null && !avatarFile.isEmpty()) ? avatarFile.getBytes() : null;
+            try {
+                contactoService.guardar(contacto, avatarBytes, quitarAvatar, user);
+            } catch (DuplicateKeyException e) {
+                rechazarDuplicado(e, contacto, binding);
+            }
+        }
         if (binding.hasErrors()) {
             model.addAttribute("titulo", contacto.getConId() == 0 ? "Insertar contacto" : "Editar contacto");
+            // El navegador vacía el campo de la foto al volver al formulario.
+            model.addAttribute("elegirFotoOtraVez", avatarFile != null && !avatarFile.isEmpty());
+            model.addAttribute("quitarAvatar", quitarAvatar);
             return "contactos/form";
         }
-        byte[] avatarBytes = (avatarFile != null && !avatarFile.isEmpty()) ? avatarFile.getBytes() : null;
-        contactoService.guardar(contacto, avatarBytes, quitarAvatar, user);
         redirect.addFlashAttribute("mensaje", "Contacto guardado correctamente");
         return "redirect:/contactos";
+    }
+
+    /** MySQL nombra en el error la clave repetida (ver schema.sql). */
+    private void rechazarDuplicado(DuplicateKeyException e, Contacto contacto, BindingResult binding) {
+        if (String.valueOf(e.getMessage()).contains("con_email_UNIQUE")) {
+            binding.rejectValue("conEmail", "duplicado", "Ya existe un contacto con ese e-mail");
+        } else {
+            // El usuario no puede cambiar el código en el formulario: se le da otro.
+            contacto.setConCodigo(contactoService.nuevoCodigo());
+            binding.rejectValue("conCodigo", "duplicado", "El código ya estaba en uso. Se generó otro: guarda de nuevo");
+        }
     }
 
     @PostMapping("/{id}/eliminar")
@@ -114,17 +122,5 @@ public class ContactoController {
         contactoService.eliminar(id, user);
         redirect.addFlashAttribute("mensaje", "Contacto eliminado");
         return "redirect:/contactos";
-    }
-
-    private static int intParam(HttpServletRequest req, String name, int def) {
-        String v = req.getParameter(name);
-        if (v == null || v.isBlank()) {
-            return def;
-        }
-        try {
-            return Integer.parseInt(v);
-        } catch (NumberFormatException e) {
-            return def;
-        }
     }
 }
