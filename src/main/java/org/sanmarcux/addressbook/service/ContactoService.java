@@ -62,19 +62,17 @@ public class ContactoService {
             if (contacto.getConCodigo() == null || contacto.getConCodigo().isBlank()) {
                 contacto.setConCodigo(repository.generarCodigo());
             }
-            contacto.setConAvatar(quitarAvatar ? null : nuevoAvatar);
+            contacto.setConAvatar(nuevoAvatar);
             repository.insertar(contacto);
         } else {
             Contacto actual = buscarPropio(contacto.getConId(), user);
             contacto.setUsuId(actual.getUsuId());
 
-            // Preserva el avatar existente salvo que se suba uno nuevo o se pida quitarlo.
-            if (quitarAvatar) {
-                contacto.setConAvatar(null);
-            } else if (nuevoAvatar != null && nuevoAvatar.length > 0) {
+            // Un avatar nuevo siempre gana; sin él se preserva el existente, salvo que se pida quitarlo.
+            if (nuevoAvatar != null && nuevoAvatar.length > 0) {
                 contacto.setConAvatar(nuevoAvatar);
             } else {
-                contacto.setConAvatar(actual.getConAvatar());
+                contacto.setConAvatar(quitarAvatar ? null : actual.getConAvatar());
             }
             repository.actualizar(contacto);
         }

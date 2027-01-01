@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import org.sanmarcux.addressbook.domain.Contacto;
 import org.sanmarcux.addressbook.security.AppUserPrincipal;
 import org.sanmarcux.addressbook.service.ContactoService;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -85,14 +86,34 @@ public class ContactoController {
                           @AuthenticationPrincipal AppUserPrincipal user,
                           Model model,
                           RedirectAttributes redirect) throws IOException {
+        if (!binding.hasErrors()) {
+            byte[] avatarBytes = (avatarFile != null && !avatarFile.isEmpty()) ? avatarFile.getBytes() : null;
+            try {
+                contactoService.guardar(contacto, avatarBytes, quitarAvatar, user);
+            } catch (DuplicateKeyException e) {
+                rechazarDuplicado(e, contacto, binding);
+            }
+        }
         if (binding.hasErrors()) {
             model.addAttribute("titulo", contacto.getConId() == 0 ? "Insertar contacto" : "Editar contacto");
+            // El navegador vacía el campo de la foto al volver al formulario.
+            model.addAttribute("elegirFotoOtraVez", avatarFile != null && !avatarFile.isEmpty());
+            model.addAttribute("quitarAvatar", quitarAvatar);
             return "contactos/form";
         }
-        byte[] avatarBytes = (avatarFile != null && !avatarFile.isEmpty()) ? avatarFile.getBytes() : null;
-        contactoService.guardar(contacto, avatarBytes, quitarAvatar, user);
         redirect.addFlashAttribute("mensaje", "Contacto guardado correctamente");
         return "redirect:/contactos";
+    }
+
+    /** MySQL nombra en el error la clave repetida (ver schema.sql). */
+    private void rechazarDuplicado(DuplicateKeyException e, Contacto contacto, BindingResult binding) {
+        if (String.valueOf(e.getMessage()).contains("con_email_UNIQUE")) {
+            binding.rejectValue("conEmail", "duplicado", "Ya existe un contacto con ese e-mail");
+        } else {
+            // El usuario no puede cambiar el código en el formulario: se le da otro.
+            contacto.setConCodigo(contactoService.nuevoCodigo());
+            binding.rejectValue("conCodigo", "duplicado", "El código ya estaba en uso. Se generó otro: guarda de nuevo");
+        }
     }
 
     @PostMapping("/{id}/eliminar")

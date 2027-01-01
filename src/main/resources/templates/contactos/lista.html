@@ -45,8 +45,13 @@
         form.submit();
     }
 
+    // Escapa el HTML: los datos del contacto se muestran como texto, nunca como código.
+    const texto = $.fn.dataTable.render.text();
+
     $(function () {
-        $('#tablaContactos').DataTable({
+        $('#tablaContactos').on('click', '.btn-danger', function () {
+            eliminarContacto(this.dataset.id, this.dataset.nombre);
+        }).DataTable({
             serverSide: true,
             processing: true,
             ajax: { url: dataUrl },
@@ -63,6 +68,7 @@
                 emptyTable: 'No hay contactos disponibles',
                 paginate: { first: 'Primero', previous: 'Anterior', next: 'Siguiente', last: 'Último' }
             },
+            columnDefs: [ { targets: '_all', render: texto } ], // salvo las columnas con su propio render
             columns: [
                 {
                     data: 'id', orderable: false, searchable: false,
@@ -79,10 +85,9 @@
                 {
                     data: 'id', orderable: false, searchable: false,
                     render: function (id, type, row) {
-                        const nombre = (row.nombres || '').replace(/'/g, "\\'");
                         return '<a href="' + editBase + id + '/editar" class="btn btn-sm btn-primary">Editar</a> ' +
-                            '<button type="button" class="btn btn-sm btn-danger" ' +
-                            'onclick="eliminarContacto(' + id + ', \'' + nombre + '\')">Eliminar</button>';
+                            '<button type="button" class="btn btn-sm btn-danger" data-id="' + id + '" ' +
+                            'data-nombre="' + texto.display(row.nombres || '') + '">Eliminar</button>';
                     }
                 }
             ]

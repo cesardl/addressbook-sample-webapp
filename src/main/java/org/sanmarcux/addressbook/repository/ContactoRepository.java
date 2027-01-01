@@ -54,7 +54,8 @@ public class ContactoRepository {
                 .append(where(usuId, role, search, args));
 
         String col = SORTABLE.contains(orderColumn) ? orderColumn : "con_id";
-        sql.append(" ORDER BY ").append(col).append(asc ? " ASC" : " DESC");
+        // con_id desempata: sin él, una fila puede repetirse o faltar al cambiar de página.
+        sql.append(" ORDER BY ").append(col).append(asc ? " ASC" : " DESC").append(", con_id");
         sql.append(" LIMIT ? OFFSET ?");
         args.add(length);
         args.add(Math.max(start, 0));

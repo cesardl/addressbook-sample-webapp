@@ -10,6 +10,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -22,6 +23,8 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -161,7 +164,9 @@ class ContactoRepositoryDbTest {
     @Test
     void seededUsersCanLogIn() throws Exception {
         mvc.perform(formLogin().user("admin").password("4dm1n")).andExpect(authenticated().withRoles("ADMIN"));
-        mvc.perform(formLogin().user("cesardl").password("123456")).andExpect(authenticated().withRoles("USER"));
+        mvc.perform(formLogin().user("cesardl").password("123456")).andExpect(authenticated().withRoles("USER")
+                // El hash no se queda en la sesión.
+                .withAuthentication(a -> assertNull(((UserDetails) a.getPrincipal()).getPassword())));
         mvc.perform(formLogin().user("admin").password("123456")).andExpect(unauthenticated());
         mvc.perform(formLogin().user("nadie").password("123456")).andExpect(unauthenticated());
     }
@@ -191,6 +196,16 @@ class ContactoRepositoryDbTest {
                 .param("conCodigo", "N1").param("conNombres", "Editado")).andExpect(redirectedUrl("/contactos"));
         assertEquals("Editado", repository.findById(id).orElseThrow().getConNombres());
         mvc.perform(get("/contactos/{id}/avatar", id).session(session)).andExpect(content().bytes(foto));
+        // Una foto nueva gana aunque también se pida quitar la actual, y el navegador la ve enseguida.
+        byte[] otra = {4, 5};
+        mvc.perform(multipart("/contactos").file("avatarFile", otra).session(session).with(csrf())
+                .param("conId", String.valueOf(id)).param("conCodigo", "N1").param("conNombres", "Editado")
+                .param("quitarAvatar", "true")).andExpect(redirectedUrl("/contactos"));
+        String etag = mvc.perform(get("/contactos/{id}/avatar", id).session(session))
+                .andExpect(content().bytes(otra)).andExpect(header().string("Cache-Control", "no-cache, private"))
+                .andReturn().getResponse().getHeader("ETag");
+        mvc.perform(get("/contactos/{id}/avatar", id).session(session).header("If-None-Match", etag))
+                .andExpect(status().isNotModified());
         // Sin foto, la imagen por defecto.
         mvc.perform(get("/contactos/{id}/avatar", idOf("U1")).session(session))
                 .andExpect(content().contentType("image/png"));
@@ -204,6 +219,32 @@ class ContactoRepositoryDbTest {
         mvc.perform(post("/contactos/{id}/eliminar", ajeno).session(session).with(csrf()))
                 .andExpect(status().isForbidden());
         assertTrue(repository.findById(ajeno).isPresent());
+    }
+
+    /** Un e-mail o código repetido vuelve al formulario. El e-mail sólo cuenta entre los contactos propios. */
+    @Test
+    void duplicatesGoBackToTheForm() throws Exception {
+        jdbc.update("UPDATE contacto SET con_email = 'admin@x.com' WHERE con_codigo = 'A0'");
+        MockHttpSession session = (MockHttpSession) mvc.perform(formLogin().user("cesardl").password("123456"))
+                .andReturn().getRequest().getSession();
+
+        mvc.perform(multipart("/contactos").session(session).with(csrf()).param("conCodigo", "N1")
+                .param("conNombres", "Nuevo").param("conEmail", "admin@x.com")).andExpect(redirectedUrl("/contactos"));
+        mvc.perform(multipart("/contactos").session(session).with(csrf()).param("conCodigo", "N2")
+                        .param("conNombres", "Otra Ana").param("conEmail", "ana@x.com"))
+                .andExpect(model().attributeHasFieldErrors("contacto", "conEmail"))
+                .andExpect(content().string(containsString("Otra Ana")))
+                .andExpect(content().string(not(containsString("elígela otra vez"))));
+        // El navegador no conserva la foto elegida: el formulario lo avisa. "Quitar avatar" sigue marcado.
+        mvc.perform(multipart("/contactos").file("avatarFile", new byte[]{1}).session(session).with(csrf())
+                        .param("conId", String.valueOf(idOf("U2"))).param("conCodigo", "U2")
+                        .param("conNombres", "Beto Ruiz").param("conEmail", "ana@x.com").param("quitarAvatar", "true"))
+                .andExpect(content().string(containsString("elígela otra vez")))
+                .andExpect(content().string(containsString("checked=\"checked\"")));
+        mvc.perform(multipart("/contactos").session(session).with(csrf()).param("conCodigo", "U1")
+                        .param("conNombres", "Otra Ana"))
+                .andExpect(model().attributeHasFieldErrors("contacto", "conCodigo"))
+                .andExpect(content().string(not(containsString("value=\"U1\""))));
     }
 
     private int idOf(String codigo) {

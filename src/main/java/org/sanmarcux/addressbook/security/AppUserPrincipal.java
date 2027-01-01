@@ -1,6 +1,7 @@
 package org.sanmarcux.addressbook.security;
 
 import org.sanmarcux.addressbook.domain.Usuario;
+import org.springframework.security.core.CredentialsContainer;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -12,11 +13,11 @@ import java.util.List;
  * UserDetails que además expone el id y rol del usuario para aplicar
  * la autorización por propietario en la capa de servicio.
  */
-public class AppUserPrincipal implements UserDetails {
+public class AppUserPrincipal implements UserDetails, CredentialsContainer {
 
     private final int usuId;
     private final String username;
-    private final String passwordHash;
+    private String passwordHash;
     private final Usuario.Role role;
 
     public AppUserPrincipal(final Usuario usuario) {
@@ -46,6 +47,12 @@ public class AppUserPrincipal implements UserDetails {
     @Override
     public String getPassword() {
         return passwordHash;
+    }
+
+    /** Spring lo llama al terminar el login: el hash no se queda en la sesión. */
+    @Override
+    public void eraseCredentials() {
+        passwordHash = null;
     }
 
     @Override

@@ -29,7 +29,7 @@ CREATE TABLE `contacto` (
   `usu_id` int NOT NULL,
   PRIMARY KEY (`con_id`),
   UNIQUE KEY `con_codigo_UNIQUE` (`con_codigo`),
-  UNIQUE KEY `con_email_UNIQUE` (`con_email`),
+  UNIQUE KEY `con_email_UNIQUE` (`usu_id`, `con_email`),
   KEY `fk_contacto_usuario` (`usu_id`),
   CONSTRAINT `fk_contacto_usuario` FOREIGN KEY (`usu_id`) REFERENCES `usuario` (`usu_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

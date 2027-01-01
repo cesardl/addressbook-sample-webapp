@@ -57,6 +57,14 @@ una cuenta propia. Los comandos son para Git Bash o Linux, desde la carpeta del 
    sed "s/CHANGE_ME'/$DB_PASSWORD'/" data/user.sql | docker exec -i mysql-v9 sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot'
    ```
 
+Una base de datos creada antes no permite que dos usuarios tengan un contacto con el mismo e-mail. Para
+cambiarlo sin perder datos, como root:
+
+```sql
+ALTER TABLE address_book.contacto
+  DROP KEY con_email_UNIQUE, ADD UNIQUE KEY con_email_UNIQUE (usu_id, con_email);
+```
+
 ### Seguridad de la conexión
 
 - La cuenta `addressbook` sólo puede leer y escribir filas de `address_book` (`SELECT`, `INSERT`,
@@ -78,10 +86,11 @@ una cuenta propia. Los comandos son para Git Bash o Linux, desde la carpeta del 
 | `address_book_backup/routines.sql` | Función `sp_genera_codigo()`. La aplicación ya no la usa: no hace falta cargarla |
 | `address_book_full_mysql57.sql` | Backup original de MySQL 5.7, como referencia. Sus hashes de contraseñas ya no sirven |
 
-Para volver a generar `data.sql` (`--hex-blob` es necesario para exportar bien los avatares):
+Para volver a generar `data.sql` (`--hex-blob` es necesario para exportar bien los avatares, y
+`--set-gtid-purged=OFF` para poder cargarlo de nuevo en el mismo servidor):
 
 ```sh
-docker exec mysql-v9 sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysqldump -uroot --no-create-info --hex-blob -B address_book' > data/address_book_backup/data.sql
+docker exec mysql-v9 sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysqldump -uroot --no-create-info --hex-blob --set-gtid-purged=OFF -B address_book' > data/address_book_backup/data.sql
 ```
 
 ### Generar un dataset grande (~30k contactos)
